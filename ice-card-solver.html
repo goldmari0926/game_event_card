@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>얼음 카드 5×5 최적 탐색기</title>
+<style>
+:root{color-scheme:light dark;--bg:#e8f1f6;--panel:#fff;--ink:#12324a;--sub:#587285;--line:#c3d8e5;--ice:#3fa9e0;--doll:#b5713f;--gold:#e8a800;--heat:63,169,224}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1c29;--panel:#152a3b;--ink:#e3f2fb;--sub:#98b4c6;--line:#2b4a61;--gold:#ffca28}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;padding:16px}
+main{max-width:1040px;margin:auto;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px}
+h1{grid-column:1/-1;margin:0;font-size:22px}
+.board{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.card{aspect-ratio:3/4;border:2px solid var(--line);border-radius:8px;background:var(--panel);color:inherit;font:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px;line-height:1.35;font-size:11px}
+.card b{font-size:clamp(14px,3vw,22px)}.card small{color:var(--sub);font-size:10px}
+.card.rec{border:4px solid var(--gold);box-shadow:0 0 12px var(--gold)}
+.card.sel{outline:3px solid var(--ink);outline-offset:1px}
+.card.r0{background:var(--ice);color:#06263b}.card.r1{background:var(--doll);color:#fff}.card.r2{background:var(--line);opacity:.65}
+.card.open{cursor:default}.card.open small{color:inherit}.card .big{font-size:28px}
+aside,.input{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+aside h2{margin:0 0 4px;font-size:20px}dl{display:grid;grid-template-columns:1fr auto;gap:4px 8px;margin:12px 0}dt{color:var(--sub)}dd{margin:0;font-weight:700;text-align:right}
+.input{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.input p{width:100%;margin:0;font-weight:700}
+.input button{flex:1 1 140px;padding:12px;border-radius:8px;border:2px solid var(--line);background:var(--bg);color:inherit;font:inherit;cursor:pointer}
+button:disabled{opacity:.35;cursor:default}button:focus-visible{outline:3px solid var(--gold)}
+.note{grid-column:1/-1;font-size:13px;color:var(--sub);margin:0}
+@media(max-width:720px){main{grid-template-columns:1fr}body{padding:8px}.board{gap:4px}.card{font-size:9px;aspect-ratio:2/3}}
+h1 button,dialog button{font:14px system-ui,sans-serif;padding:6px 14px;margin-left:8px;border-radius:8px;border:2px solid var(--line);background:var(--bg);color:inherit;cursor:pointer}
+dialog{width:min(440px,92vw);border:2px solid var(--gold);border-radius:12px;background:var(--panel);color:var(--ink);padding:20px}
+dialog::backdrop{background:rgba(5,20,35,.6)}dialog h2{margin:0;font-size:19px}dialog li{margin:8px 0}dialog button{width:100%;margin:0;padding:12px;font-weight:700}
+</style></head><body><main>
+<h1>얼음 카드 5×5 최적 탐색기 <button id="helpBtn">사용법</button></h1>
+<dialog id="help" aria-labelledby="helpTitle">
+<h2 id="helpTitle">이렇게 사용하세요</h2>
+<p>12번 안에 얼음결정 3칸과 얼음인형 4칸을 모두 찾도록, 뒤집을 카드를 알려주는 도구예요.</p>
+<ol>
+<li><b>금색 테두리</b>가 추천 카드예요. 실제 게임에서 같은 위치의 카드를 뒤집으세요.</li>
+<li>나온 결과를 아래의 <b>❄️ 얼음결정 / 🐎 얼음인형 / ❌ 다른 재료</b> 버튼으로 눌러 주세요.</li>
+<li>새 금색 테두리가 나타나면 같은 방법으로 반복하세요.</li>
+</ol>
+<p>다른 카드를 뒤집었다면 그 칸을 먼저 누른 뒤 결과를 입력하세요. 잘못 눌렀다면 <b>마지막 입력 취소</b>를 누르면 돼요.</p>
+<p>카드의 큰 숫자는 재료가 있을 확률이에요. 추천은 최종 성공 확률이 기준이라, 숫자가 가장 큰 칸과 다를 수 있어요.</p>
+<form method="dialog"><button autofocus>시작하기</button></form>
+</dialog>
+<section class="board" id="board" aria-label="카드판"></section>
+<aside aria-live="polite"><h2 id="head"></h2><div id="why"></div><dl id="stats"></dl></aside>
+<section class="input"><p id="prompt"></p>
+<button data-o="0">❄️ 얼음결정</button><button data-o="1">🐎 얼음인형</button><button data-o="2">❌ 다른 재료</button>
+<button id="undo">마지막 입력 취소</button><button id="reset">전체 초기화</button></section>
+<p class="note">계산 방식: <b>전역 최적 전략(근사 아님)</b>. 겹치지 않는 배치 396가지가 모두 같은 확률이라는 가정 아래, 모든 선택과 결과를 동적 계획법으로 끝까지 탐색합니다. 시작 시 최적 성공 확률은 333/396 = 84.09%입니다. 최적 칸이 여러 개면 그중 하나를 추천합니다. 추천과 다른 칸을 먼저 뒤집으면 계산에 1~2분 이상 걸릴 수 있습니다.</p>
+</main>
+<script>
+function makeSolver(){
+const lines=n=>{const a=[];for(let r=0;r<5;r++)for(let c=0;c<=5-n;c++){let h=0,v=0;for(let i=0;i<n;i++){h|=1<<(r*5+c+i);v|=1<<((c+i)*5+r)}a.push(h,v)}return a};
+const C=[],D=[];for(const c of lines(3))for(const d of lines(4))if(!(c&d)){C.push(c);D.push(d)}
+const N=C.length,W=Math.ceil(N/32);
+const KC=[],KD=[];for(let i=0;i<25;i++){const a=new Int32Array(W),b=new Int32Array(W);for(let k=0;k<N;k++){if(C[k]>>i&1)a[k>>5]|=1<<(k&31);if(D[k]>>i&1)b[k>>5]|=1<<(k&31)}KC.push(a);KD.push(b)}
+const pc=x=>{x-=(x>>>1)&0x55555555;x=(x&0x33333333)+((x>>>2)&0x33333333);return Math.imul((x+(x>>>4))&0x0f0f0f0f,0x01010101)>>>24};
+const count=s=>{let n=0;for(let j=0;j<W;j++)n+=pc(s[j]);return n};
+const part=(s,i,o)=>{const r=new Int32Array(W);for(let j=0;j<W;j++)r[j]=s[j]&(o===0?KC[i][j]:o===1?KD[i][j]:~(KC[i][j]|KD[i][j]));return r};
+const memo=new Map();let nodes=0;
+/* 대칭(회전·반전) 8가지: 같은 모양의 상태는 한 번만 계산 */
+const id=new Map(C.map((c,k)=>[c+','+D[k],k]));
+const P=[];for(let t=1;t<8;t++){const f=i=>{let r=i/5|0,c=i%5;if(t&1)r=4-r;if(t&2)c=4-c;if(t&4)[r,c]=[c,r];return r*5+c};const g=m=>{let o=0;for(let i=0;i<25;i++)if(m>>i&1)o|=1<<f(i);return o};P.push(Int16Array.from(C,(c,k)=>id.get(g(c)+','+g(D[k]))))}
+const buf=new Int32Array(W),best_=new Int32Array(W),mem=new Int16Array(N);
+function canon(s,n){let L=0;for(let j=0;j<W;j++){let x=s[j];while(x){const b=x&-x;mem[L++]=j*32+31-Math.clz32(b);x^=b}}
+ best_.set(s);for(const p of P){buf.fill(0);for(let q=0;q<L;q++){const k=p[mem[q]];buf[k>>5]|=1<<(k&31)}
+  for(let j=0;j<W;j++)if(buf[j]!==best_[j]){if(buf[j]<best_[j])best_.set(buf);break}}
+ return best_}
+const key=(s,m)=>String.fromCharCode(m,...new Uint16Array(s.buffer));
+function cells(s){const l=[];for(let i=0;i<25;i++){let a=0,b=0;for(let j=0;j<W;j++){a+=pc(s[j]&KC[i][j]);b+=pc(s[j]&KD[i][j])}l.push({i,c:a,d:b,h:a+b})}return l}
+/* 최선 전략으로 성공하는 후보 수 (m = 남은 허용 실패 횟수) */
+function V(s,m,n){
+ if(n<=m+1)return n;
+ const k=key(n>8?canon(s,n):s,m);let v=memo.get(k);if(v!==undefined)return v;
+ nodes++;
+ const l=cells(s);
+ const free=l.find(x=>x.h===n&&x.c&&x.d);
+ if(free){v=V(part(s,free.i,0),m,free.c)+V(part(s,free.i,1),m,free.d)}
+ else{
+  const cand=l.filter(x=>x.h>0&&x.h<n).sort((a,b)=>b.h-a.h);
+  v=0;
+  for(const x of cand){
+   if((m?n:x.h)<=v){if(!m)break;else continue}
+   v=Math.max(v,evalCell(s,m,n,x,v));
+   if(v===n)break;
+  }
+ }
+ memo.set(k,v);return v;
+}
+/* 칸 x를 골랐을 때의 성공 후보 수. best를 넘을 수 없으면 중단 */
+function evalCell(s,m,n,x,best){
+ const miss=n-x.h;let rest=x.c+x.d+(m?miss:0),acc=0;
+ for(const [o,z] of [[0,x.c],[1,x.d],[2,miss]]){
+  if(!z||(o===2&&!m))continue;
+  if(acc+rest<=best)return 0;
+  rest-=z;acc+=V(part(s,x.i,o),o===2?m-1:m,z);
+ }
+ return acc;
+}
+const full=()=>{const s=new Int32Array(W);for(let k=0;k<N;k++)s[k>>5]|=1<<(k&31);return s};
+return{N,C,D,V,evalCell,cells,part,count,full,memo,stats:()=>nodes};
+}
+function makeRec(S,BOOK){
+return function(s,m,rev){
+ const n=S.count(s),l=S.cells(s),open=l.filter(x=>!(rev>>x.i&1)).sort((a,b)=>b.h-a.h);
+ const hit=BOOK[m+':'+Array.from(s,x=>(x>>>0).toString(36)).join('.')];
+ const W=m<0?0:hit?hit[1]:S.V(s,m,n);
+ const sure=open.filter(x=>x.h===n);
+ let x=sure.find(x=>x.c&&x.d)||sure[0];
+ if(!x){
+  if(W===0)x=open[0];
+  else if(hit)x=l[hit[0]];
+  else x=open.find(x=>x.h>0&&S.evalCell(s,m,n,x,W-1)===W);
+ }
+ return{W,n,cell:x?x.i:-1,sure:!!sure.length};
+}}
+
+const BOOK={"5:1z141z3.1z141z3.1z141z3.1z141z3.1z141z3.1z141z3.1z141z3.1z141z3.1z141z3.1z141z3.1z141z3.1z141z3.35r":[7,333],"5:0.0.1xx5og0.hr4e9r.2hvk0.13y0w0.5m80.0.0.0.0.0.0":[6,60],"5:1mzwm.hs3ig3.exap.lc.gnbmz0.1h9u1io.chhq8.3bve38.ht5fwg.q93i9.d3zf4.5rwco.5m":[6,64],"4:1yzh22h.1h90jj0.13jg8e.1h9zn40.1ibajg3.gnbzkf.1yogy0v.1vp8nvv.1h7ym2n.1yauygu.1yo02jz.1yvc5mf.305":[11,209],"4:0.0.0.1h9zn40.1ibajg3.gnbzkf.1r.0.0.0.0.0.0":[16,47],"4:thyw.ziyrz0.7dhq.0.0.0.oyzgg.tzu3s.zj0we8.1gg366.q7xsw.e1oj4.1g":[16,52],"3:1yynk3l.hq1rk0.13c2qo.0.0.0.1xzhyio.1uv8ts3.hoxpof.1wuevao.1xxs4r3.1yhah3b.2yp":[3,110],"3:50i68.19h4w.mlts.0.0.0.hs23uo.1gzl.5jtmvo.4gllq8.11qnugy.19i76rm.e8":[18,33],"2:hjt0g1.4dbls0.12pfcw.0.0.0.1g7fuo0.2f3wi.c542so.1sdt9kg.w74aa5.oz3abp.2kh":[15,54],"1:hhb400.0.0.0.0.0.fjd9fk.ow.11gt1c.1q5l9gw.v2ru9t.6nqk8w.2dc":[19,18]};
+const S=makeSolver(),$=id=>document.getElementById(id),NAMES=['얼음결정','얼음인형','다른 재료'],ICON=['❄️','🐎','❌'];
+let hist=[],sel=null,result=null,worker=null,busy=false,seq=0,t0=0,local=null;
+const pos=i=>`${(i/5|0)+1}행 ${i%5+1}열`,pct=(a,b)=>(b?a/b*100:0).toFixed(1)+'%';
+function state(){let s=S.full(),rev=0,f=[0,0];for(const [i,o] of hist){s=S.part(s,i,o);rev|=1<<i;if(o<2)f[o]++}
+ const left=12-hist.length,need=7-f[0]-f[1];return{s,rev,f,left,need,m:left-need,n:S.count(s),over:!need||!left}}
+function done(d){if(d.id!==seq)return;busy=false;result=d;if(!d.error&&d.cell>=0)sel=d.cell;render()}
+function compute(){
+ const st=state();result=null;seq++;
+ if(busy&&worker){worker.terminate();worker=null}
+ if(st.over){busy=false;return render()}
+ busy=true;t0=Date.now();render();
+ const msg={id:seq,s:st.s,m:st.m,rev:st.rev};
+ try{
+  if(!worker){
+   const src=`${makeSolver}\n${makeRec}\nconst r=makeRec(makeSolver(),${JSON.stringify(BOOK)});onmessage=e=>{const d=e.data;try{postMessage({id:d.id,...r(d.s,d.m,d.rev)})}catch(x){postMessage({id:d.id,error:x.message})}}`;
+   worker=new Worker(URL.createObjectURL(new Blob([src],{type:'text/javascript'})));
+   worker.onmessage=e=>done(e.data);worker.onerror=e=>{e.preventDefault();worker=null;fallback(msg)};
+  }
+  worker.postMessage(msg);
+ }catch(e){fallback(msg)}
+}
+function fallback(d){setTimeout(()=>{if(d.id!==seq)return;try{local=local||makeRec(S,BOOK);done({id:d.id,...local(d.s,d.m,d.rev)})}catch(e){done({id:d.id,error:e.message})}},50)}
+function render(){
+ const st=state(),l=S.cells(st.s),rec=result&&!result.error?result.cell:-1;
+ $('board').innerHTML='';
+ l.forEach(x=>{const h=hist.find(a=>a[0]===x.i),b=document.createElement('button');
+  b.className='card'+(h?' open r'+h[1]:'')+(x.i===rec?' rec':'')+(x.i===sel&&!h?' sel':'');
+  const coord=`<small>${pos(x.i)}</small>`;
+  if(h)b.innerHTML=coord+`<span class="big">${ICON[h[1]]}</span><span>${NAMES[h[1]]}</span>`;
+  else{b.innerHTML=coord+`<b>${pct(x.h,st.n)}</b><span>❄️${pct(x.c,st.n)}</span><span>🐎${pct(x.d,st.n)}</span><span>❌${pct(st.n-x.h,st.n)}</span>`;
+   b.style.background=`linear-gradient(rgba(var(--heat),${x.h/st.n*.5}),rgba(var(--heat),${x.h/st.n*.5})),var(--panel)`}
+  b.disabled=!!h||st.over;b.onclick=()=>{sel=x.i;render()};$('board').append(b)});
+ let head,why='';
+ if(!st.need){head='🎉 성공!';why='재료 7칸을 모두 찾았습니다.'}
+ else if(!st.left){head='기회를 모두 사용했습니다';why=`재료 ${st.need}칸을 찾지 못했습니다.`}
+ else if(busy){head='최적 위치 계산 중…';why=`<span id="sec">0</span>초 경과`}
+ else if(result&&result.error){head='계산에 실패했습니다';why='브라우저 메모리가 부족할 수 있습니다. 새로고침 후 다시 입력해 주세요.'}
+ else if(rec>=0){const x=l[rec];head=`추천 위치: ${pos(rec)}`;
+  why=(result.sure?'모든 후보에서 재료가 있는 칸이라 실패 없이 확보합니다.':result.W?`이 칸부터 최선으로 진행하면 후보 ${st.n}개 중 ${result.W}개에서 성공합니다. 다른 어떤 칸도 이보다 높지 않습니다.`:'남은 기회로는 전부 찾을 수 없습니다. 재료 확률이 가장 높은 칸을 표시합니다.')+
+  `<br>재료가 나올 확률: ${pct(x.h,st.n)}<br>얼음결정 확률: ${pct(x.c,st.n)}<br>얼음인형 확률: ${pct(x.d,st.n)}`}
+ $('head').textContent=head||'';$('why').innerHTML=why;
+ const success=!st.need?'100%':!st.left?'0%':result&&!result.error?`${pct(result.W,st.n)} (${result.W}/${st.n})`:'계산 중';
+ $('stats').innerHTML=[['남은 뒤집기',st.left+'회'],['발견한 얼음결정',st.f[0]+' / 3'],['발견한 얼음인형',st.f[1]+' / 4'],['남은 배치 후보',st.n+'개'],['최종 성공 확률',success]].map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('');
+ const can=!st.over&&sel!==null&&!(st.rev>>sel&1);
+ $('prompt').textContent=st.over?'입력이 끝났습니다. 취소하거나 초기화할 수 있습니다.':can?`${pos(sel)} 카드의 결과를 입력하세요. 다른 칸을 누르면 바꿀 수 있습니다.`:'카드판에서 뒤집은 칸을 선택하세요.';
+ document.querySelectorAll('[data-o]').forEach(b=>b.disabled=!can||!S.count(S.part(st.s,sel,+b.dataset.o)));
+ $('undo').disabled=$('reset').disabled=!hist.length;
+}
+document.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{const st=state(),o=+b.dataset.o;
+ if(st.over||sel===null||st.rev>>sel&1||!S.count(S.part(st.s,sel,o)))return;hist.push([sel,o]);sel=null;compute()});
+$('undo').onclick=()=>{hist.pop();sel=null;compute()};
+$('reset').onclick=()=>{hist=[];sel=null;compute()};
+setInterval(()=>{const e=$('sec');if(e)e.textContent=(Date.now()-t0)/1000|0},500);
+compute();
+$('helpBtn').onclick=()=>$('help').showModal();
+$('help').showModal();
+</script></body></html>
